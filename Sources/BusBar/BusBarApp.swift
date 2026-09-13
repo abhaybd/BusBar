@@ -78,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let env = AppEnvironment.shared
         env.store.start()
 
+        // Data goes stale while the Mac sleeps; refresh promptly on wake.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in Task { await AppEnvironment.shared.store.refresh() } }
+
         // Status item.
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
@@ -85,17 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
         }
 
-        // Popover hosting the SwiftUI dropdown.
+        // Popover hosting the SwiftUI dropdown. The content controller is rebuilt on every open
+        // (see `togglePopover`) so it always renders against current data.
         popover.behavior = .transient
-        let host = NSHostingController(rootView:
-            DropdownView()
-                .environmentObject(env.store)
-                .environmentObject(env.config)
-                .environmentObject(env.location)
-                .environmentObject(env.loginItem)
-        )
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
+        popover.contentViewController = makeDropdownController()
 
         // Keep the button title in sync with the store.
         env.store.$menuText
@@ -105,17 +103,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateTitle(env.store.menuText)
     }
 
+    /// Builds a fresh SwiftUI dropdown controller wired to the shared environment objects.
+    private func makeDropdownController() -> NSHostingController<some View> {
+        let env = AppEnvironment.shared
+        let host = NSHostingController(rootView:
+            DropdownView()
+                .environmentObject(env.store)
+                .environmentObject(env.config)
+                .environmentObject(env.location)
+                .environmentObject(env.loginItem)
+        )
+        host.sizingOptions = .preferredContentSize
+        return host
+    }
+
     private func updateTitle(_ text: String) {
         guard let button = statusItem.button else { return }
         button.attributedTitle = MenuBarTitle.make(text: text)
     }
 
-    @objc private func togglePopover(_ sender: Any?) {
+    @MainActor @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
             NSApp.activate(ignoringOtherApps: true)
+            // Rebuild the content controller so SwiftUI renders against current data every time.
+            // A closed popover's view does not reliably re-render on background data updates, so
+            // reusing it would show a stale countdown even though the menu bar is current.
+            popover.contentViewController = makeDropdownController()
+            // Re-sync the menu bar to the current time, and pull fresh data only when what we
+            // have is stale (a recent poll is fine — the rebuilt view already shows it correctly).
+            let store = AppEnvironment.shared.store
+            store.updateMenuText()
+            let age = store.lastUpdated.map { Date().timeIntervalSince($0) } ?? .infinity
+            if age > 30 { Task { await store.refresh() } }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
