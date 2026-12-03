@@ -54,7 +54,7 @@ final class AppConfig: ObservableObject {
     }
 
     func addStop(_ stop: Stop, displayName: String? = nil) {
-        guard !stops.contains(where: { $0.onestopID == stop.onestopID }) else { return }
+        guard !containsStop(stop) else { return }
         stops.append(ConfiguredStop(
             onestopID: stop.onestopID,
             displayName: displayName ?? Self.briefName(from: stop.name),
@@ -62,6 +62,13 @@ final class AppConfig: ObservableObject {
             lat: stop.lat,
             lon: stop.lon
         ))
+    }
+
+    func containsStop(_ stop: Stop) -> Bool {
+        let id = TigerTransitProvider.stopID(for: stop.onestopID) ?? stop.onestopID
+        return stops.contains {
+            (TigerTransitProvider.stopID(for: $0.onestopID) ?? $0.onestopID) == id
+        }
     }
 
     func removeStop(_ id: String) {

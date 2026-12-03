@@ -6,7 +6,7 @@ struct Stop: Identifiable, Codable, Hashable {
     let name: String
     let lat: Double
     let lon: Double
-    /// The feed this stop belongs to, e.g. `f-princeton~tigertransit` or `f-dr5-nj~transit~bus`.
+    /// The data source label displayed in nearby-stop results.
     let feedOnestopID: String?
 
     var id: String { onestopID }

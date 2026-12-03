@@ -1,17 +1,24 @@
 import Foundation
 
-/// Abstraction over a transit data source. Today only `TransitlandProvider` conforms;
-/// a future TripShot/Swiftly adapter for live TigerTransit predictions can conform too,
-/// and the rest of the app won't need to change.
+/// The stop discovery and departure data used by the app.
 protocol TransitProvider {
     /// Stops within `radiusMeters` of a coordinate, nearest first-ish (provider order).
     func nearbyStops(lat: Double, lon: Double, radiusMeters: Int) async throws -> [Stop]
 
-    /// A single stop looked up by its Onestop ID (used when adding by id / refreshing metadata).
+    /// A single stop looked up by its BusBar or Transitland ID.
     func stop(onestopID: String) async throws -> Stop?
 
-    /// Upcoming arrivals at a stop within the next `withinSeconds`.
-    func departures(stopOnestopID: String, withinSeconds: Int) async throws -> [Arrival]
+    func departures(for stop: ConfiguredStop, withinSeconds: Int) async throws -> DepartureBoard
+}
+
+struct DepartureBoard {
+    let arrivals: [Arrival]
+    let routes: Set<String>
+
+    init(arrivals: [Arrival], routes: Set<String> = []) {
+        self.arrivals = arrivals
+        self.routes = routes.union(arrivals.map(\.routeShortName))
+    }
 }
 
 enum TransitProviderError: LocalizedError {

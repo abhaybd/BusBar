@@ -129,7 +129,7 @@ private struct AddStopView: View {
             }
 
             HStack {
-                TextField("…or paste an Onestop ID (s-…)", text: $onestopIDInput)
+                TextField("…or paste a stop ID", text: $onestopIDInput)
                     .textFieldStyle(.roundedBorder)
                 Button("Add") { Task { await addByID() } }
                     .disabled(onestopIDInput.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -148,7 +148,7 @@ private struct AddStopView: View {
                         }
                         Spacer()
                         Button("Add") { config.addStop(stop); status = "Added \(stop.name)" }
-                            .disabled(config.stops.contains { $0.onestopID == stop.onestopID })
+                            .disabled(config.containsStop(stop))
                     }
                 }
                 .frame(height: 140)
@@ -156,10 +156,9 @@ private struct AddStopView: View {
         }
     }
 
-    private var provider: TransitlandProvider { TransitlandProvider(apiKey: config.effectiveAPIKey) }
+    private var provider: BusBarTransitProvider { BusBarTransitProvider(apiKey: config.effectiveAPIKey) }
 
     private func searchNearby() async {
-        guard !config.effectiveAPIKey.isEmpty else { status = "Set an API key first."; return }
         location.requestIfNeeded()
         guard let coord = location.coordinate else {
             status = "Waiting for your location… try again in a moment."
@@ -177,9 +176,9 @@ private struct AddStopView: View {
 
     private func addByID() async {
         let id = onestopIDInput.trimmingCharacters(in: .whitespaces)
-        guard !config.effectiveAPIKey.isEmpty else { status = "Set an API key first."; return }
         do {
             if let stop = try await provider.stop(onestopID: id) {
+                guard !config.containsStop(stop) else { status = "Already tracking \(stop.name)."; return }
                 config.addStop(stop)
                 status = "Added \(stop.name)"
                 onestopIDInput = ""

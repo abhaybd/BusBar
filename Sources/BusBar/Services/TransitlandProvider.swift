@@ -3,7 +3,7 @@ import Foundation
 /// Talks to the Transitland v2 REST API (https://www.transit.land/documentation/rest-api).
 /// One endpoint does the heavy lifting: `/stops/{onestop_id}/departures` merges scheduled
 /// timetable data with GTFS-Realtime where the underlying feed provides it.
-struct TransitlandProvider: TransitProvider {
+struct TransitlandProvider {
     let apiKey: String
     private let base = URL(string: "https://transit.land/api/v2/rest")!
     private let session: URLSession = .shared
@@ -23,21 +23,28 @@ struct TransitlandProvider: TransitProvider {
 
     func stop(onestopID: String) async throws -> Stop? {
         let url = try makeURL(path: "stops/\(onestopID)", query: [:])
-        let resp: StopsResponse = try await get(url)
-        return resp.stops.first?.toStop()
+        do {
+            let resp: StopsResponse = try await get(url)
+            return resp.stops.first?.toStop()
+        } catch TransitProviderError.http(404) {
+            return nil
+        }
     }
 
-    func departures(stopOnestopID: String, withinSeconds: Int) async throws -> [Arrival] {
+    func departures(stopOnestopID: String, withinSeconds: Int) async throws
+        -> (arrivals: [Arrival], feedIDs: Set<String>)? {
         let url = try makeURL(path: "stops/\(stopOnestopID)/departures", query: [
             "next": String(withinSeconds),
         ])
         let resp: DeparturesResponse = try await get(url)
+        guard !resp.stops.isEmpty else { return nil }
         let now = Date()
         // A stop key can resolve to several physical stops (platforms); flatten them all.
         let arrivals = resp.stops.flatMap { $0.departures ?? [] }.compactMap { $0.toArrival() }
-        return arrivals
+        let upcoming = arrivals
             .filter { $0.effective >= now.addingTimeInterval(-30) } // drop already-departed
             .sorted { $0.effective < $1.effective }
+        return (upcoming, Set(resp.stops.compactMap { $0.feed_version?.feed?.onestop_id }))
     }
 
     // MARK: - HTTP plumbing
@@ -111,6 +118,7 @@ private struct DeparturesResponse: Decodable {
     let stops: [StopWithDepartures]
     struct StopWithDepartures: Decodable {
         let departures: [DepartureDTO]?
+        let feed_version: StopDTO.FeedVersion?
     }
 }
 

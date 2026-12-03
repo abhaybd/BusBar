@@ -1,9 +1,9 @@
 # BusBar
 
 A macOS **menu bar** app that shows the next arriving bus for your closest saved stop.
-Click it for a list of upcoming arrivals and to configure stops. Powered by the
-[Transitland](https://www.transit.land) API, so it works for transit agencies worldwide —
-built with Princeton (TigerTransit + NJ Transit) as the primary use case.
+Click it for a list of upcoming arrivals and to configure stops. BusBar uses Princeton’s
+TripShot feed for TigerTransit schedules and the [Transitland](https://www.transit.land)
+API for NJ Transit and other agencies.
 
 The menu bar shows `route · minutes · stop`, e.g. `606 · 17m · Nassau`.
 
@@ -19,7 +19,7 @@ The menu bar shows `route · minutes · stop`, e.g. `606 · 17m · Nassau`.
 ## Requirements
 
 - macOS 13+ (Ventura or later)
-- A free **Transitland API key** (see below)
+- A free **Transitland API key** for agencies other than TigerTransit (see below)
 
 ## Get a Transitland API key
 
@@ -61,8 +61,8 @@ Or `make run` to build and launch it in place without installing.
 
 Click the menu bar item → **Settings…**:
 
-1. **API Key** tab — paste your Transitland key.
-2. **Stops** tab — **Find stops near me** (grant location access), or paste a stop **Onestop ID**
+1. **API Key** tab — paste your Transitland key if you use agencies other than TigerTransit.
+2. **Stops** tab — **Find stops near me** (grant location access), or paste a stop ID
    (e.g. `s-dr4vw0dtyh-forrestalsb`). Use **Routes…** to hide specific lines per stop.
 
 Enable **Settings → General → Launch at login** to start BusBar automatically. (This registers
@@ -72,7 +72,7 @@ whichever copy is running, so install to /Applications first, then toggle it on.
 
 ```bash
 make run       # build the bundle and launch it (loads .env automatically)
-make selftest  # headless check: prints live arrivals for two Princeton stops
+make selftest  # headless check: prints upcoming departures and nearby stops
 ```
 
 ## Distributing via GitHub Releases
@@ -115,12 +115,12 @@ it while iterating. **Never commit `.env`.**
 
 ## How it works
 
-- `TransitProvider` (protocol) → `TransitlandProvider` calls `/stops/{id}/departures`, which
-  merges timetable + realtime. `isRealtime` is true when the feed returns an estimate.
+- `BusBarTransitProvider` uses [TripShot’s GTFS schedule](https://princeton-mv.tripshot.com/v1/gtfs.zip)
+  for TigerTransit stops and can resolve saved stops from the previous campus feed.
+- `TransitlandProvider` calls `/stops/{id}/departures` for other stops, merging scheduled
+  times with realtime estimates where available.
 - `ArrivalStore` polls every configured stop, applies per-stop route filters, picks the closest
   active stop, and produces the menu-bar string.
-- Realtime for a schedule-only agency (like TigerTransit) can later be added by writing a new
-  `TransitProvider` (e.g. a TripShot/Swiftly adapter) — nothing else needs to change.
 
 ## Layout
 
@@ -135,5 +135,4 @@ Sources/BusBar/
 
 ## License
 
-[MIT](LICENSE). BusBar depends only on Apple system frameworks; transit data comes from the
-Transitland API (subject to Transitland's own terms of use).
+[MIT](LICENSE). Transit data comes from Princeton’s TripShot feed and the Transitland API.

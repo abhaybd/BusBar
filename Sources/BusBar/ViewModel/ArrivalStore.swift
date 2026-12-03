@@ -27,6 +27,7 @@ final class ArrivalStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var displayTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
+    private var refreshGeneration = 0
     private let pollInterval: TimeInterval = 45
     private let window = 3 * 3600 // fetch 3h of departures
 
@@ -75,6 +76,11 @@ final class ArrivalStore: ObservableObject {
     }
 
     func refresh() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        defer {
+            if generation == refreshGeneration { isRefreshing = false }
+        }
         let key = config.effectiveAPIKey
         let stops = config.stops
         guard !stops.isEmpty else {
@@ -85,26 +91,20 @@ final class ArrivalStore: ObservableObject {
             updateMenuText()
             return
         }
-        guard !key.isEmpty else {
-            lastError = "No API key. Add one in Settings."
-            return
-        }
-
         isRefreshing = true
-        defer { isRefreshing = false }
 
-        let provider = TransitlandProvider(apiKey: key)
+        let provider = BusBarTransitProvider(apiKey: key)
+        let window = self.window
         var newArrivals: [String: [Arrival]] = [:]
         var newRoutes: [String: [String]] = [:]
         var firstError: String?
 
-        await withTaskGroup(of: (String, Result<[Arrival], Error>).self) { group in
+        await withTaskGroup(of: (String, Result<DepartureBoard, Error>).self) { group in
             for stop in stops {
                 group.addTask {
                     do {
-                        let arr = try await provider.departures(
-                            stopOnestopID: stop.onestopID, withinSeconds: self.window)
-                        return (stop.onestopID, .success(arr))
+                        let board = try await provider.departures(for: stop, withinSeconds: window)
+                        return (stop.onestopID, .success(board))
                     } catch {
                         return (stop.onestopID, .failure(error))
                     }
@@ -112,14 +112,11 @@ final class ArrivalStore: ObservableObject {
             }
             for await (stopID, result) in group {
                 switch result {
-                case .success(let arr):
-                    newArrivals[stopID] = arr
-                    // Preserve first-seen order of routes.
-                    var seen: [String] = []
-                    for a in arr where !seen.contains(a.routeShortName) {
-                        seen.append(a.routeShortName)
+                case .success(let board):
+                    newArrivals[stopID] = board.arrivals
+                    newRoutes[stopID] = board.routes.sorted {
+                        $0.localizedStandardCompare($1) == .orderedAscending
                     }
-                    newRoutes[stopID] = seen.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 case .failure(let err):
                     if firstError == nil {
                         firstError = (err as? LocalizedError)?.errorDescription ?? err.localizedDescription
@@ -128,6 +125,7 @@ final class ArrivalStore: ObservableObject {
             }
         }
 
+        guard generation == refreshGeneration else { return }
         arrivalsByStop = newArrivals
         // Merge routes so previously-known routes don't vanish on a quiet fetch.
         for (k, v) in newRoutes where !v.isEmpty { routesByStop[k] = v }
